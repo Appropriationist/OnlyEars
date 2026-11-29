@@ -442,7 +442,30 @@ function addSongToLocalPlaylist(playlistId, song) {
     .then(function (res) {
       if (res && res.ok) {
         if (typeof showToast === 'function') showToast('已加入歌单（共 ' + res.count + ' 首）');
-        if (typeof loadLocalPlaylists === 'function') loadLocalPlaylists();
+        /* 用返回的 playlist 直接更新本地缓存并立刻重渲染，
+           不等 loadLocalPlaylists 的异步往返 —— 否则用户点完看到的是旧数字。 */
+        if (res.playlist && typeof LOCAL_PLAYLISTS !== 'undefined') {
+          var found = -1;
+          for (var li = 0; li < LOCAL_PLAYLISTS.length; li++) {
+            if (LOCAL_PLAYLISTS[li].id === res.playlist.id) { found = li; break; }
+          }
+          var summary = {
+            id: res.playlist.id,
+            name: res.playlist.name,
+            count: (res.playlist.songs || []).length,
+            cover: (res.playlist.songs && res.playlist.songs[0] && res.playlist.songs[0].cover) || '',
+            updatedAt: res.playlist.updatedAt,
+          };
+          if (found >= 0) LOCAL_PLAYLISTS[found] = summary;
+          else LOCAL_PLAYLISTS.unshift(summary);
+
+          if (typeof LPL_VIEW !== 'undefined' && LPL_VIEW.mode === 'detail' && LPL_VIEW.id === res.playlist.id) {
+            LPL_VIEW.songs = res.playlist.songs || [];
+          }
+          if (typeof syncLocalPlaylistsIntoPanel === 'function') syncLocalPlaylistsIntoPanel();
+        } else if (typeof loadLocalPlaylists === 'function') {
+          loadLocalPlaylists();
+        }
       } else {
         if (typeof showToast === 'function') showToast('加入失败');
       }
