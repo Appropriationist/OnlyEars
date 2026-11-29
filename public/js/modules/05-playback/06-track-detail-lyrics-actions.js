@@ -1676,8 +1676,14 @@ function avatarSrc(url) {
 /* B站音源版：把当前收藏目标加入本地歌单 */
 function addCollectToLocalPlaylist(playlistId) {
   var song = collectTargetSong || {};
+  /* 关键：只有真正的 B站 bvid 才能进 bvid 字段。
+     song.id 可能是 QQ 音乐/网易云的 mid（如 0027oMO61wWi55），
+     如果直接存成 bvid，会导致：
+       1. 播放时「当前没有可用音源」
+       2. 同一首歌从不同入口加入时去重键不一致，存成两条 */
+  var realBvid = /^BV[0-9A-Za-z]{10}$/.test(String(song.bvid || '')) ? song.bvid : '';
   var payload = {
-    bvid: song.bvid || song.id || '',
+    bvid: realBvid,
     cid: song.cid || 0,
     name: song.name || '',
     artist: song.artist || '',
@@ -1697,7 +1703,25 @@ function addCollectToLocalPlaylist(playlistId) {
       setCollectBusyPid(playlistId, false, 'local');
       if (res && res.ok) {
         if (typeof showToast === 'function') showToast('已加入歌单（共 ' + res.count + ' 首）');
-        if (typeof loadLocalPlaylists === 'function') loadLocalPlaylists();
+          /* 用返回的数据直接更新缓存并重渲染，避免「提示加了但数字没变」 */
+          if (res.playlist && typeof LOCAL_PLAYLISTS !== 'undefined') {
+            var found = -1;
+            for (var li = 0; li < LOCAL_PLAYLISTS.length; li++) {
+              if (LOCAL_PLAYLISTS[li].id === res.playlist.id) { found = li; break; }
+            }
+            var summary = {
+              id: res.playlist.id,
+              name: res.playlist.name,
+              count: (res.playlist.songs || []).length,
+              cover: (res.playlist.songs && res.playlist.songs[0] && res.playlist.songs[0].cover) || '',
+              updatedAt: res.playlist.updatedAt,
+            };
+            if (found >= 0) LOCAL_PLAYLISTS[found] = summary;
+            else LOCAL_PLAYLISTS.unshift(summary);
+            if (typeof syncLocalPlaylistsIntoPanel === 'function') syncLocalPlaylistsIntoPanel();
+          } else if (typeof loadLocalPlaylists === 'function') {
+            loadLocalPlaylists();
+          }
         setTimeout(function () { if (typeof renderCollectModal === 'function') renderCollectModal(); }, 200);
       } else {
         if (typeof showToast === 'function') showToast('加入失败');
