@@ -37,13 +37,61 @@ function storePath() {
   return STORE_PATH;
 }
 
+/**
+ * 迁移：清理历史数据里的非法 bvid，并合并因此产生的重复条目。
+ *
+ * 早期版本把 song.id（QQ/网易云的 mid，如 0027oMO61wWi55）当 bvid 存了进来。
+ * 这会导致同一首歌存两条：一条 bvid 为空，一条 bvid 是 mid。
+ *
+ * 这里把非法 bvid 清空，然后按 songKey 去重，保留先加的那条。
+ */
+function migrateStore(j) {
+  if (!j || !Array.isArray(j.playlists)) return j;
+  let changed = false;
+
+  j.playlists.forEach(pl => {
+    if (!Array.isArray(pl.songs)) return;
+    const out = [];
+    const seen = new Set();
+
+    pl.songs.forEach(s => {
+      if (!s) return;
+      // 非法 bvid 清空
+      const raw = String(s.bvid || '').trim();
+      if (raw && !/^BV[0-9A-Za-z]{10}$/.test(raw)) {
+        s.bvid = '';
+        s.cid = 0;
+        changed = true;
+      }
+      // 按新键去重
+      const k = songKey(s);
+      if (seen.has(k)) {
+        changed = true;
+        return;
+      }
+      seen.add(k);
+      out.push(s);
+    });
+
+    if (out.length !== pl.songs.length) {
+      pl.songs = out;
+      changed = true;
+    }
+  });
+
+  if (changed) {
+    try { writeStore(j); } catch (e) { /* 忽略 */ }
+  }
+  return j;
+}
+
 function readStore() {
   const p = storePath();
   try {
     const raw = fs.readFileSync(p, 'utf8');
     const j = JSON.parse(raw);
     if (!j || !Array.isArray(j.playlists)) return { version: 1, playlists: [] };
-    return j;
+    return migrateStore(j);
   } catch (e) {
     if (e.code === 'ENOENT') return { version: 1, playlists: [] };
     console.warn('[LocalPlaylist] 读取失败，按空处理:', e.message);
@@ -177,7 +225,11 @@ function removeSong(id, target) {
  */
 function songKey(s) {
   s = s || {};
-  const bvid = String(s.bvid || s.id || '').trim();
+  /* 只有合法 B站 bvid 才用它做键。
+     历史数据里可能存了 QQ 音乐的 mid（0027oMO61wWi55 之类），
+     那些要按歌名+歌手处理，否则同一首歌会有两个键。 */
+  const raw = String(s.bvid || '').trim();
+  const bvid = /^BV[0-9A-Za-z]{10}$/.test(raw) ? raw : '';
   if (bvid) return bvid + '|' + String(s.cid || 0);
 
   /* 没有 bvid：用歌名 + 歌手（归一化：去空格、小写、去括号内容） */
@@ -200,7 +252,8 @@ function normalizeSongs(list) {
   return list.map(s => {
     s = s || {};
     return {
-      bvid: String(s.bvid || s.id || ''),
+      /* 只接受真正的 B站 bvid。s.id 可能是 QQ/网易云的 mid，存进来会出问题 */
+      bvid: /^BV[0-9A-Za-z]{10}$/.test(String(s.bvid || '')) ? String(s.bvid) : '',
       cid: Number(s.cid) || 0,
       name: String(s.name || s.title || '').slice(0, 200),
       artist: String(s.artist || s.author || '').slice(0, 120),
