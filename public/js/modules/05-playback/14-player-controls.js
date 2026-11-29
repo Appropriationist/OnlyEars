@@ -75,7 +75,11 @@ function currentResumeSeconds(fallback) {
 function canRefreshCurrentPlaybackUrlForResume(song) {
   if (!song || song.type === 'local' || song.source === 'local' || song.localUrl) return false;
   var provider = normalizePlaybackProvider(songProviderKey(song));
-  return provider === 'netease' || provider === 'qq' || provider === 'kugou' || provider === 'qishui';
+  /* bili 必须在内：B站 的 DASH 音频地址约 2 小时过期，
+     暂停久了再点播放会失败（点了没反应、歌不动）。
+     原来只列了 netease/qq/kugou/qishui，B站 音源版永远走不到恢复逻辑。 */
+  return provider === 'netease' || provider === 'qq' || provider === 'kugou'
+      || provider === 'qishui' || provider === 'bili';
 }
 
 function playbackResumeProvider(song) {
@@ -585,10 +589,26 @@ async function togglePlay() {
     if (!audio || !audio.src) showToast('播放控制失败');
   } finally {
     playToggleBusy = false;
+    /* 兜底：不管上面走哪条分支，最后都按 audio 的真实状态同步一次。
+       防止某些异步步骤（淡出、切歌、gapless 预载）把 playing 和图标留错。 */
+    try {
+      if (audio && audio.src) {
+        var reallyPlaying = !audio.paused && !audio.ended;
+        if (reallyPlaying !== playing) {
+          playing = reallyPlaying;
+          setPlayIcon(reallyPlaying);
+        }
+      }
+    } catch (syncErr) { /* 忽略 */ }
   }
 }
 function setPlayIcon(p) {
-  document.getElementById('play-icon').innerHTML = p
+  /* 加空值保护：如果 play-icon 不存在（例如播放条被重建、切到某个视图），
+     原来的写法会抛异常，导致 togglePlay 的 catch 分支把状态改坏 ——
+     表现为「点了暂停，图标没变，歌还在放」。 */
+  var icon = document.getElementById('play-icon');
+  if (!icon) return;
+  icon.innerHTML = p
     ? '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>'
     : '<path d="M8 5v14l11-7z"/>';
 }
