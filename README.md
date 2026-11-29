@@ -9,7 +9,7 @@
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Based on Mineradio](https://img.shields.io/badge/based%20on-Mineradio-ff69b4.svg)](https://github.com/XxHuberrr/Mineradio-paused)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-00A1D6.svg)]()
-[![Version](https://img.shields.io/badge/version-1.0.1-success.svg)](../../releases)
+[![Version](https://img.shields.io/badge/version-1.0.2-success.svg)](../../releases)
 
 [下载](#下载) · [功能详解](#功能详解) · [截图](#截图) · [常见问题](#常见问题) · [更新日志](CHANGELOG.md) · [反馈](#反馈)
 
