@@ -3550,7 +3550,7 @@ function toggleFullscreen(win) {
 }
 
 function overlayUrl(page) {
-  const port = mainServerPort || process.env.PORT || 3000;
+  const port = mainServerPort || process.env.PORT || 3100;
   return `http://127.0.0.1:${port}/${page}`;
 }
 
@@ -4864,6 +4864,101 @@ ipcMain.on('mineradio-download-busy', (event, payload = {}) => {
 });
 
 /* 渲染进程确认「强制退出」后调用 */
+/* ==========================================================================
+   退出偏好（记住「退出 / 最小化」的选择）
+   ========================================================================== */
+const EXIT_PREF_FILE = () => path.join(STABLE_USER_DATA_PATH, 'exit-preference.json');
+
+function readExitPreference() {
+  try {
+    const raw = fs.readFileSync(EXIT_PREF_FILE(), 'utf8');
+    const j = JSON.parse(raw);
+    const v = j && j.choice;
+    return (v === 'quit' || v === 'minimize') ? v : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function writeExitPreference(choice) {
+  try {
+    fs.mkdirSync(STABLE_USER_DATA_PATH, { recursive: true });
+    fs.writeFileSync(EXIT_PREF_FILE(), JSON.stringify({ choice: choice, at: Date.now() }), 'utf8');
+    return true;
+  } catch (e) {
+    console.warn('[ExitPref] 写入失败', e && e.message);
+    return false;
+  }
+}
+
+/* 渲染进程回传用户的选择 */
+ipcMain.on('mineradio-exit-choice', (_event, payload) => {
+  const p = payload || {};
+  const action = String(p.action || '').trim();      /* quit | minimize | cancel */
+  const remember = !!p.remember;
+
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) return;
+
+  win.__mineradioExitChoiceArmed = false;
+
+  if (action === 'quit') {
+    win.__mineradioExitConfirmed = true;
+    if (remember) writeExitPreference('quit');
+    win.close();
+    return;
+  }
+
+  if (action === 'minimize') {
+    if (remember) writeExitPreference('minimize');
+    /* 最小化到托盘，而不是留在任务栏：
+       · 建托盘图标（已存在就更新菜单）
+       · 隐藏窗口（win.hide 会从任务栏移除）
+       · closeBehavior 设成 tray，保证后续行为一致 */
+    try {
+      closeBehavior = 'tray';
+      createOrUpdateTray();
+      win.hide();
+      /* 首次最小化给个提示，用户知道去哪找 */
+      if (!win.__mineradioTrayHintShown) {
+        win.__mineradioTrayHintShown = true;
+        try {
+          if (tray) {
+            tray.displayBalloon({
+              title: APP_NAME,
+              content: '已最小化到托盘，点击托盘图标可恢复窗口',
+            });
+          }
+        } catch (_) { /* 部分系统不支持气泡，忽略 */ }
+      }
+    } catch (e) {
+      console.warn('[ExitChoice] 最小化到托盘失败，退回普通最小化', e && e.message);
+      win.minimize();
+    }
+    return;
+  }
+
+  /* cancel：什么都不做，窗口继续开着 */
+});
+
+/* 读取当前偏好（给设置面板显示） */
+ipcMain.handle('mineradio-get-exit-preference', () => {
+  return { choice: readExitPreference() };
+});
+
+/* 手动设置偏好（设置面板改） */
+ipcMain.handle('mineradio-set-exit-preference', (_event, choice) => {
+  const v = String(choice || '').trim();
+  if (v !== 'quit' && v !== 'minimize' && v !== '') {
+    return { ok: false, error: 'BAD_CHOICE' };
+  }
+  if (v === '') {
+    try { fs.unlinkSync(EXIT_PREF_FILE()); } catch (e) { /* 忽略 */ }
+    return { ok: true, choice: '' };
+  }
+  return { ok: writeExitPreference(v), choice: v };
+});
+
 ipcMain.on('mineradio-confirm-close', () => {
   try {
     if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -5396,7 +5491,10 @@ async function ensureLocalServerStarted() {
   localServerStartPromise = (async () => {
     const injectedDelay = Math.max(0, Math.min(15000, Number(process.env.MINERADIO_STARTUP_TEST_SERVER_DELAY_MS) || 0));
     if (injectedDelay) await startupDelay(injectedDelay);
-    const port = await withStartupTimeout(findOpenPort(3000), 5000, 'findOpenPort');
+    // 本地 HTTP 服务起始端口。避开 3000：QuarkLink 等 Tauri 应用把 3000 当硬编码
+    // 本地 API 端口且不做回退，一旦被占用就直接 panic 退出（os error 10048）。
+    const DEFAULT_LOCAL_SERVER_PORT = Number(process.env.MINERADIO_LOCAL_PORT) || 3100;
+    const port = await withStartupTimeout(findOpenPort(DEFAULT_LOCAL_SERVER_PORT), 5000, 'findOpenPort');
     mainServerPort = port;
     configureLocalAppPermissions();
     configureLocalServerEnvironment(port);
@@ -5679,7 +5777,7 @@ function recoverMainWindowAfterRendererGone(win, details = {}, cleanupPromise = 
 }
 
 async function loadMainWindowWithRetry(win) {
-  const port = mainServerPort || process.env.PORT || 3000;
+  const port = mainServerPort || process.env.PORT || 3100;
   const baseUrl = `http://127.0.0.1:${port}`;
   let lastError = null;
   for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -5913,6 +6011,37 @@ async function createWindowOnce() {
     scheduleWallpaperEngineHostBoundsRestart(win, 'resize');
   });
   win.on('close', (event) => {
+
+    /* 退出确认：普通关闭时询问「退出 / 最小化」
+       ----------------------------------------------------------------------
+       用户要求（对齐主流客户端）：
+         · 点右上角 × 不要直接退出
+         · 弹框问：退出软件 还是 最小化到后台
+         · 支持「记住我的选择」，下次不再问
+       通过渲染进程弹窗（无边框窗口下原生 dialog 会点不动）。 */
+    if (!win.__mineradioExitChoiceArmed && !win.__mineradioExitConfirmed) {
+      const prefer = readExitPreference();
+      if (prefer === 'minimize') {
+        event.preventDefault();
+        win.minimize();
+        return;
+      }
+      if (prefer === 'quit') {
+        win.__mineradioExitConfirmed = true;
+      } else {
+        /* 没记住偏好 → 弹框 */
+        event.preventDefault();
+        win.__mineradioExitChoiceArmed = true;
+        try {
+          win.webContents.send('mineradio-exit-choice-request', {});
+        } catch (_) {
+          win.__mineradioExitConfirmed = true;
+          win.__mineradioExitChoiceArmed = false;
+          if (!win.isDestroyed()) win.close();
+        }
+        return;
+      }
+    }
     /* 下载中拦截：通知渲染进程弹它自己的确认框
        （无边框窗口下原生 dialog 可能点不动） */
     if (downloadBusyState.busy && !win.__mineradioDownloadCloseConfirmed) {
@@ -6060,7 +6189,7 @@ async function createWindowOnce() {
   startupCompleted = true;
   startMainWindowVisibilityGuard(win);
   showMainWindowSafely(win, 'navigation-complete');
-  writeStartupState('ready', { readyAt: Date.now(), port: mainServerPort || Number(process.env.PORT) || 3000 });
+  writeStartupState('ready', { readyAt: Date.now(), port: mainServerPort || Number(process.env.PORT) || 3100 });
   const qaExitMs = Math.max(0, Math.min(10000, Number(process.env.MINERADIO_STARTUP_QA_EXIT_MS) || 0));
   if (qaExitMs) {
     setTimeout(() => {
