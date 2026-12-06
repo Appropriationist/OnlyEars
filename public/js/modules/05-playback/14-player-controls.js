@@ -621,6 +621,65 @@ function shuffleArrayInPlace(items) {
   }
   return items;
 }
+/* ==========================================================================
+   随机播放顺序
+   --------------------------------------------------------------------------
+   原实现靠「打乱 playQueue」来实现随机，但那会破坏歌单顺序。
+
+   现在改成：playQueue 保持歌单原序，另外维护一个 shuffleOrder 数组，
+   里面是「播放顺序的索引序列」。nextTrack 在 shuffle 模式下读它。
+   ========================================================================== */
+var shuffleOrder = [];
+var shuffleOrderCursor = 0;
+
+function buildShuffleOrder(startIdx) {
+  shuffleOrder = [];
+  shuffleOrderCursor = 0;
+  var n = playQueue.length;
+  if (!n) return;
+
+  var idxs = [];
+  for (var i = 0; i < n; i++) {
+    if (i !== startIdx) idxs.push(i);
+  }
+  /* Fisher-Yates */
+  for (var j = idxs.length - 1; j > 0; j--) {
+    var k = Math.floor(Math.random() * (j + 1));
+    var tmp = idxs[j];
+    idxs[j] = idxs[k];
+    idxs[k] = tmp;
+  }
+  /* 第一首是当前曲目，后面是打乱的其余 */
+  shuffleOrder = [startIdx].concat(idxs);
+  shuffleOrderCursor = 0;
+}
+
+/** 取随机模式下的下一首索引（返回 -1 表示需要重建） */
+function nextShuffleIndex() {
+  if (!shuffleOrder.length || shuffleOrder.length !== playQueue.length) return -1;
+  shuffleOrderCursor = (shuffleOrderCursor + 1) % shuffleOrder.length;
+  /* 一轮播完，重新洗牌（避免总是同样的顺序） */
+  if (shuffleOrderCursor === 0) {
+    var cur = shuffleOrder[shuffleOrder.length - 1];
+    buildShuffleOrder(cur);
+    shuffleOrderCursor = 0;
+  }
+  return shuffleOrder[shuffleOrderCursor];
+}
+
+/** 取随机模式下的上一首索引 */
+function prevShuffleIndex() {
+  if (!shuffleOrder.length || shuffleOrder.length !== playQueue.length) return -1;
+  shuffleOrderCursor = (shuffleOrderCursor - 1 + shuffleOrder.length) % shuffleOrder.length;
+  return shuffleOrder[shuffleOrderCursor];
+}
+
+/** 同步 cursor 到当前索引（用户手动点某首歌时调用） */
+function syncShuffleCursorTo(idx) {
+  if (!shuffleOrder.length) return;
+  var pos = shuffleOrder.indexOf(idx);
+  if (pos >= 0) shuffleOrderCursor = pos;
+}
 function reorderQueueForShufflePlaybackOrder(startIdx, opts) {
   opts = opts || {};
   if (!playQueue.length) return -1;
@@ -628,18 +687,22 @@ function reorderQueueForShufflePlaybackOrder(startIdx, opts) {
   if (!isFinite(startIdx) || startIdx < 0 || startIdx >= playQueue.length) {
     startIdx = currentIdx >= 0 && currentIdx < playQueue.length ? currentIdx : 0;
   }
-  if (playQueue.length > 1) {
-    var currentSong = playQueue[startIdx];
-    var upcoming = [];
-    for (var i = 0; i < playQueue.length; i++) {
-      if (i !== startIdx) upcoming.push(playQueue[i]);
-    }
-    shuffleArrayInPlace(upcoming);
-    playQueue.length = 0;
-    playQueue.push(currentSong);
-    for (var j = 0; j < upcoming.length; j++) playQueue.push(upcoming[j]);
-  }
-  currentIdx = 0;
+  /* 不再真的打乱 playQueue。
+     ----------------------------------------------------------------------
+     Mineradio 原设计是「切到随机播放就把队列顺序打乱」，这对它是合理的
+     （它就是随机电台的玩法）。
+
+     但 OnlyEars 的场景是「听我的歌单」：
+       · 用户期望歌单顺序固定，只是播放顺序随机
+       · 打乱 playQueue 会让 PLAY_CTX.songs 和 playQueue 不一致
+       · 重启恢复的是打乱后的队列，和歌单对不上
+
+     所以这里只做两件事：
+       1. 生成一个随机播放顺序数组（shuffleOrder）
+       2. 保持 playQueue 和 currentIdx 原样
+
+     实际的「下一首」逻辑在 nextTrack 里读 shuffleOrder。 */
+  buildShuffleOrder(startIdx);
   if (opts.renderPanel !== false) safeRenderQueuePanel(opts.reason || 'shuffle-playback-order', { animate: false, scrollCurrent: false, deferWhenHidden: false });
   if (opts.rebuildShelf !== false) safeShelfRebuild(opts.reason || 'shuffle-playback-order', true);
   if (opts.persistSnapshot !== false && typeof saveLastPlaybackSnapshot === 'function') saveLastPlaybackSnapshot(true, opts.reason || 'shuffle-playback-order');
@@ -663,8 +726,12 @@ function nextTrack(userInitiated) {
     }).finally(forcePlaybackControlsInteractive);
     return;
   }
-  if (playMode === 'shuffle') currentIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % playQueue.length;
-  else currentIdx = (currentIdx + 1) % playQueue.length;
+  if (playMode === 'shuffle') {
+    var si = nextShuffleIndex();
+    currentIdx = si >= 0 ? si : ((currentIdx < 0 ? 0 : (currentIdx + 1) % playQueue.length));
+  } else {
+    currentIdx = (currentIdx + 1) % playQueue.length;
+  }
   var opts = userInitiated ? { manual: true, suppressPlayFailureNotice: true } : { suppressPlayFailureNotice: true };
   if (playMode === 'shuffle') opts.skipShuffleOrder = true;
   Promise.resolve(playQueueAt(currentIdx, opts)).finally(forcePlaybackControlsInteractive);
@@ -673,7 +740,12 @@ function prevTrack(userInitiated) {
   if (!playQueue.length) return;
   playToggleBusy = false;
   forcePlaybackControlsInteractive();
-  currentIdx = (currentIdx - 1 + playQueue.length) % playQueue.length;
+  if (playMode === 'shuffle') {
+    var pi = prevShuffleIndex();
+    currentIdx = pi >= 0 ? pi : ((currentIdx - 1 + playQueue.length) % playQueue.length);
+  } else {
+    currentIdx = (currentIdx - 1 + playQueue.length) % playQueue.length;
+  }
   var opts = userInitiated ? { manual: true, suppressPlayFailureNotice: true } : { suppressPlayFailureNotice: true };
   if (playMode === 'shuffle') opts.skipShuffleOrder = true;
   Promise.resolve(playQueueAt(currentIdx, opts)).finally(forcePlaybackControlsInteractive);
