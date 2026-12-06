@@ -63,6 +63,9 @@ function setPlayContext(ctx, startIndex) {
   }
 
   updatePlayContextBadge();
+  /* 清掉 Mineradio 的播放快照：它只记 queue 不记来源，
+     留着的话下次启动会把「歌单」覆盖成「当前队列」。 */
+  try { localStorage.removeItem('mineradio-last-playback-v1'); } catch (e) { /* 忽略 */ }
   return true;
 }
 
@@ -291,13 +294,25 @@ function askLocalCleanChoice(count) {
    ========================================================================== */
 function updatePlayContextBadge() {
   var chip = document.getElementById('play-ctx-chip');
-  if (chip) {
-    var short = String(PLAY_CTX.name || '当前队列');
-    if (short.length > 14) short = short.slice(0, 13) + '…';
-    chip.textContent = short;
-    chip.title = '播放来源：' + (PLAY_CTX.name || '当前队列') +
-      '（' + PLAY_CTX.songs.length + ' 首）';
+  if (!chip) return;
+
+  /* 「当前队列」不再是可选来源。
+     没有有效来源时显示「选择来源」，提示用户点它选一个。 */
+  var hasSource = PLAY_CTX && PLAY_CTX.type && PLAY_CTX.type !== 'queue'
+    && Array.isArray(PLAY_CTX.songs) && PLAY_CTX.songs.length > 0;
+
+  if (!hasSource) {
+    chip.textContent = '选择来源';
+    chip.title = '点这里选择播放来源（歌单 / 电台 / 历史 / 本地）';
+    chip.classList.add('empty-source');
+    return;
   }
+
+  var short = String(PLAY_CTX.name || '');
+  if (short.length > 14) short = short.slice(0, 13) + '…';
+  chip.textContent = short;
+  chip.title = '播放来源：' + PLAY_CTX.name + '（' + PLAY_CTX.songs.length + ' 首）';
+  chip.classList.remove('empty-source');
 }
 
 /* ==========================================================================
@@ -320,10 +335,8 @@ function togglePlayContextMenu(e) {
 
   var html = '<div class="pcm-head">播放来源</div>';
 
-  html += '<button type="button" class="pcm-item' + (PLAY_CTX.type === 'queue' ? ' on' : '') + '"' +
-    ' data-ctx="queue"><span>当前队列</span><small>' +
-    (PLAY_CTX.type === 'queue' ? PLAY_CTX.songs.length + ' 首' : '手动排的歌') +
-    '</small></button>';
+  /* 「当前队列」不再作为播放来源选项 —— 它和「播放来源」概念重复，
+     只能看不能选，功能最弱。用户手动排的歌仍在队列里，只是不从这里切换。 */
 
   html += '<button type="button" class="pcm-item' + (PLAY_CTX.type === 'radio' ? ' on' : '') + '"' +
     ' data-ctx="radio"><span>每日电台</span><small>' +
@@ -390,16 +403,20 @@ function escAttr(s) {
 }
 
 /* 队列被外部改动时同步徽标 */
-(function watchQueueChanges() {
-  setInterval(function () {
-    try {
-      if (typeof playQueue === 'undefined') return;
-      if (playQueue.length !== PLAY_CTX.songs.length && PLAY_CTX.type === 'queue') {
-        captureQueueAsContext();
-      }
-    } catch (e) {}
-  }, CFG.PANEL_WATCH_INTERVAL * 2.5);
-})();
+/* ==========================================================================
+   不再把队列变化捕获成「播放来源」
+   --------------------------------------------------------------------------
+   原来的 watchQueueChanges 每 3 秒检查：
+     队列长度 !== PLAY_CTX.songs 长度 → captureQueueAsContext
+
+   问题：
+     · 点一首歌 → 队列 1 首 → 被捕获成「当前队列」
+     · 清空队列 → 又被重建
+     · 用户看到「清完又冒出来」
+
+   现在「当前队列」不再是播放来源，这段逻辑整体去掉。
+   队列就是队列，来源就是来源，两者解耦。
+   ========================================================================== */
 
 /* ==========================================================================
    移除本地歌时的询问
@@ -618,7 +635,27 @@ async function playHistoryAsContext(startIndex) {
   }
 
   var list = (data && data.items) || [];
+
+  /* 历史为空：必须把队列也清掉。
+     ----------------------------------------------------------------------
+     之前的写法是 `if (!list.length) { toast; return; }`，
+     结果队列里还留着上一次那批歌，用户看到「清空了历史，点历史播放歌又回来了」。
+
+     正确行为：历史空 → 队列也空 → 明确告诉用户没有记录。 */
   if (!list.length) {
+    try {
+      if (typeof playQueue !== 'undefined') playQueue.length = 0;
+      if (typeof currentIdx !== 'undefined') currentIdx = -1;
+      if (typeof PLAY_CTX !== 'undefined' && PLAY_CTX) {
+        PLAY_CTX.type = 'queue';
+        PLAY_CTX.id = '';
+        PLAY_CTX.name = '';
+        PLAY_CTX.songs = [];
+      }
+      if (typeof cancelPlaybackAudio === 'function') cancelPlaybackAudio('history-empty');
+      if (typeof updatePlayContextBadge === 'function') updatePlayContextBadge();
+      if (typeof safeRenderQueuePanel === 'function') safeRenderQueuePanel('history-empty');
+    } catch (e) { /* 忽略 */ }
     showToastSafe('还没有播放记录');
     return;
   }
@@ -653,3 +690,15 @@ async function playHistoryAsContext(startIndex) {
   showToastSafe('历史播放 · ' + items.length + ' 首');
   try { if (typeof playQueueAt === 'function') playQueueAt(startIndex || 0); } catch (e) {}
 }
+
+/* 启动时刷新一次 chip，让它显示「选择来源」而不是残留的旧文本 */
+(function bootBadge() {
+  function tryUpdate() {
+    try {
+      if (typeof updatePlayContextBadge === 'function') updatePlayContextBadge();
+    } catch (e) { /* 忽略 */ }
+  }
+  tryUpdate();
+  setTimeout(tryUpdate, 1500);
+  setTimeout(tryUpdate, 4000);
+})();
