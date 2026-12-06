@@ -179,7 +179,24 @@ async function search(keyword, page = 1) {
   } catch {
     return [];
   }
-  if (j.code !== 0) return [];
+  /* code !== 0 时不能简单返回空数组 —— 那会让前端误以为「没有搜索结果」。
+     B站 常见的错误码：
+       -412  请求被拦截（频率过高 / 风控）
+       -352  风控校验失败
+       -400  参数错误
+       0     成功
+     这里抛带 code 的错误，让上层能给出准确提示。 */
+  if (j.code !== 0) {
+    const err = new Error('BILI_CODE_' + j.code);
+    err.code = 'BILI_RATE_LIMIT';
+    err.biliCode = j.code;
+    err.biliMessage = j.message || '';
+    /* 只有限流类才标记为 RATE_LIMIT，其他照旧当空结果 */
+    if (j.code === -412 || j.code === -352 || j.code === -509) {
+      throw err;
+    }
+    return [];
+  }
 
   const out = [];
   for (const it of (j.data && j.data.result) || []) {
@@ -634,7 +651,24 @@ async function comments(bvid, limit = 18) {
   } catch {
     return [];
   }
-  if (j.code !== 0) return [];
+  /* code !== 0 时不能简单返回空数组 —— 那会让前端误以为「没有搜索结果」。
+     B站 常见的错误码：
+       -412  请求被拦截（频率过高 / 风控）
+       -352  风控校验失败
+       -400  参数错误
+       0     成功
+     这里抛带 code 的错误，让上层能给出准确提示。 */
+  if (j.code !== 0) {
+    const err = new Error('BILI_CODE_' + j.code);
+    err.code = 'BILI_RATE_LIMIT';
+    err.biliCode = j.code;
+    err.biliMessage = j.message || '';
+    /* 只有限流类才标记为 RATE_LIMIT，其他照旧当空结果 */
+    if (j.code === -412 || j.code === -352 || j.code === -509) {
+      throw err;
+    }
+    return [];
+  }
 
   const replies = (j.data && j.data.replies) || [];
   /* 返回格式要和 Mineradio 的 renderDetailComments 对齐：
