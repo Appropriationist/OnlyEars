@@ -4014,3 +4014,865 @@ html body #pl-list .lpl-detail-head {
   position: static;
   background: transparent;
 }
+/* ==========================================================================
+   播放列表按钮 + 右侧面板模式
+   --------------------------------------------------------------------------
+   原来的触发方式是「鼠标移到屏幕最左边缘」，在完整桌面模式下会和
+   左侧内容重叠，用户切窗口时面板会误弹出来。
+
+   现在：
+     · 顶部右上角一个「播放列表」按钮
+     · 点开后面板从右侧滑出（按钮在右边，动线更顺）
+     · 面板钉住，不会因为鼠标移开就消失
+   ========================================================================== */
+
+/* ---- 顶部按钮 ---- */
+html body #playlist-toggle-btn {
+  position: relative;
+}
+
+html body #playlist-toggle-btn.active {
+  color: #FB7299;
+  background: rgba(251, 114, 153, .16);
+  box-shadow: 0 0 0 1px rgba(251, 114, 153, .34) inset;
+}
+
+/* ---- 右侧模式：面板贴右边 ---- */
+html body.pl-right-mode #playlist-panel {
+  left: auto !important;
+  right: 32px !important;
+  /* 高度按视口算：顶部 78 + 底部留 90（播放条），别超出屏幕 */
+  max-height: calc(100vh - 178px) !important;
+  transform: translate3d(calc(100% + 64px), 0, 0) !important;
+}
+
+html body.pl-right-mode #playlist-panel.show {
+  transform: translate3d(0, 0, 0) !important;
+}
+
+/* 窄屏时右边距收紧 */
+@media (max-width: 1100px) {
+  html body.pl-right-mode #playlist-panel {
+    right: 16px !important;
+  }
+}
+
+/* 队列为空时给个最小高度，避免面板缩成一条 */
+html body.pl-right-mode #playlist-panel #queue-pane {
+  min-height: 180px;
+}
+
+html body.pl-right-mode #playlist-panel #pl-pane {
+  min-height: 180px;
+}
+
+/* ==========================================================================
+   音频缓存 UI
+   ========================================================================== */
+
+/* ---- 设置面板里的入口卡片 ---- */
+html body .cache-entry-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .045);
+  border: 1px solid rgba(255, 255, 255, .09);
+  cursor: pointer;
+  transition: background .16s, border-color .16s;
+}
+
+html body .cache-entry-card:hover {
+  background: rgba(255, 255, 255, .085);
+  border-color: rgba(255, 255, 255, .18);
+}
+
+html body .cache-entry-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #F0F0F2;
+  margin-bottom: 3px;
+}
+
+html body .cache-entry-sub {
+  font-size: 11px;
+  color: rgba(255, 255, 255, .38);
+  line-height: 1.5;
+}
+
+/* ---- 缓存管理弹窗 ---- */
+html body .cache-mgr-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 780;
+  background: rgba(4, 4, 8, .80);
+  backdrop-filter: blur(16px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+}
+
+html body .cache-mgr-card {
+  width: min(560px, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #1A1A24 0%, #14141C 100%);
+  border: 1px solid rgba(255, 255, 255, .11);
+  box-shadow: 0 32px 88px rgba(0, 0, 0, .95);
+  overflow: hidden;
+}
+
+html body .cache-mgr-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+}
+
+html body .cache-mgr-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #F4F4F6;
+}
+
+html body .cache-mgr-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, .35);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+html body .cache-mgr-close:hover {
+  background: rgba(255, 255, 255, .08);
+  color: #fff;
+}
+
+html body .cache-mgr-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 22px;
+  min-height: 120px;
+}
+
+html body .cache-mgr-body::-webkit-scrollbar {
+  width: 4px;
+}
+
+html body .cache-mgr-body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, .14);
+  border-radius: 2px;
+}
+
+html body .cache-summary {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(0, 161, 214, .09);
+  border: 1px solid rgba(0, 161, 214, .24);
+  font-size: 13px;
+  color: rgba(255, 255, 255, .62);
+  margin-bottom: 16px;
+}
+
+html body .cache-summary b {
+  color: #00A1D6;
+  font-size: 15px;
+}
+
+html body .cache-dir {
+  margin-top: 8px;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, .28);
+  word-break: break-all;
+  font-family: monospace;
+}
+
+html body .cache-empty {
+  text-align: center;
+  padding: 40px 0;
+  color: rgba(255, 255, 255, .30);
+  font-size: 12.5px;
+  line-height: 1.9;
+}
+
+html body .cache-empty span {
+  font-size: 11px;
+  opacity: .65;
+}
+
+html body .cache-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+html body .cache-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .035);
+  transition: background .14s;
+}
+
+html body .cache-row:hover {
+  background: rgba(255, 255, 255, .075);
+}
+
+html body .cache-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+html body .cache-row-name {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, .86);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html body .cache-row-meta {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, .34);
+  margin-top: 3px;
+}
+
+html body .cache-row-del {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, .28);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+html body .cache-row-del:hover {
+  background: rgba(240, 96, 96, .22);
+  color: #F06060;
+}
+
+html body .cache-mgr-foot {
+  flex: none;
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  padding: 14px 22px 18px;
+  border-top: 1px solid rgba(255, 255, 255, .07);
+}
+
+html body .cache-btn {
+  height: 38px;
+  min-width: 84px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+  background: linear-gradient(180deg, #FC85A8 0%, #FB7299 100%);
+  color: #1A0A10;
+  transition: transform .12s, box-shadow .16s;
+}
+
+html body .cache-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(251, 114, 153, .34);
+}
+
+html body .cache-btn.ghost {
+  background: rgba(255, 255, 255, .055);
+  border: 1px solid rgba(255, 255, 255, .13);
+  color: rgba(255, 255, 255, .72);
+  font-weight: 500;
+}
+
+html body .cache-btn.ghost:hover {
+  background: rgba(255, 255, 255, .10);
+  box-shadow: none;
+}
+
+html body .cache-btn.danger {
+  background: rgba(240, 96, 96, .16);
+  border: 1px solid rgba(240, 96, 96, .34);
+  color: #F08080;
+}
+
+html body .cache-btn.danger:hover {
+  background: rgba(240, 96, 96, .26);
+  box-shadow: none;
+}
+
+/* ==========================================================================
+   队列「正在播放」高亮
+   --------------------------------------------------------------------------
+   用户要求：点哪首歌，队列里那首要有明显标识（对齐主流播放器）。
+   ========================================================================== */
+
+html body #queue-list .queue-item.now {
+  border-color: rgba(251, 114, 153, .55) !important;
+  background: rgba(251, 114, 153, .12) !important;
+  position: relative;
+}
+
+/* 左侧竖条 */
+html body #queue-list .queue-item.now::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: #FB7299;
+  box-shadow: 0 0 8px rgba(251, 114, 153, .6);
+}
+
+html body #queue-list .queue-item.now .qi-name {
+  color: #FFB3C8 !important;
+  font-weight: 600;
+}
+
+/* 正在播放的动画指示（三根跳动的竖条） */
+html body #queue-list .queue-item.now .qi-name::after {
+  content: '♪';
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 10px;
+  color: #FB7299;
+  animation: nowPlayingPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes nowPlayingPulse {
+  0%, 100% { opacity: .45; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-2px); }
+}
+
+/* ==========================================================================
+   歌单导入
+   ========================================================================== */
+
+html body .import-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 790;
+  background: rgba(4, 4, 8, .82);
+  backdrop-filter: blur(16px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+}
+
+html body .import-mask.show {
+  display: flex;
+}
+
+html body .import-card {
+  width: min(620px, 94vw);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #1A1A24 0%, #14141C 100%);
+  border: 1px solid rgba(255, 255, 255, .11);
+  box-shadow: 0 32px 88px rgba(0, 0, 0, .95);
+  overflow: hidden;
+}
+
+html body .import-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 22px 12px;
+}
+
+html body .import-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #F4F4F6;
+}
+
+html body .import-close {
+  width: 30px; height: 30px;
+  border-radius: 8px;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, .35);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+html body .import-close:hover {
+  background: rgba(255, 255, 255, .08);
+  color: #fff;
+}
+
+html body .import-tabs {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 0 22px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+}
+
+html body .import-tab {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, .10);
+  color: rgba(255, 255, 255, .55);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all .15s;
+}
+
+html body .import-tab:hover {
+  background: rgba(255, 255, 255, .06);
+  color: rgba(255, 255, 255, .8);
+}
+
+html body .import-tab.on {
+  background: rgba(251, 114, 153, .16);
+  border-color: rgba(251, 114, 153, .45);
+  color: #FB7299;
+  font-weight: 600;
+}
+
+html body .import-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 22px;
+  min-height: 160px;
+}
+
+html body .import-body::-webkit-scrollbar { width: 4px; }
+html body .import-body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, .14);
+  border-radius: 2px;
+}
+
+html body .import-hint {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, .5);
+  margin-bottom: 12px;
+}
+
+html body .import-input,
+html body .import-name-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid rgba(255, 255, 255, .12);
+  color: #F0F0F2;
+  font-size: 13px;
+  outline: none;
+  transition: border-color .15s, background .15s;
+}
+
+html body .import-input:focus,
+html body .import-name-input:focus {
+  border-color: rgba(251, 114, 153, .55);
+  background: rgba(251, 114, 153, .06);
+}
+
+html body .import-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid rgba(255, 255, 255, .12);
+  color: #F0F0F2;
+  font-size: 13px;
+  line-height: 1.7;
+  outline: none;
+  resize: vertical;
+  font-family: inherit;
+}
+
+html body .import-textarea:focus {
+  border-color: rgba(251, 114, 153, .55);
+  background: rgba(251, 114, 153, .06);
+}
+
+html body .import-note {
+  margin-top: 12px;
+  font-size: 11px;
+  line-height: 1.9;
+  color: rgba(255, 255, 255, .30);
+}
+
+html body .import-loading,
+html body .import-error {
+  text-align: center;
+  padding: 40px 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, .45);
+}
+
+html body .import-error {
+  color: #F08080;
+  line-height: 1.9;
+}
+
+html body .import-foot {
+  flex: none;
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  padding: 14px 22px 18px;
+  border-top: 1px solid rgba(255, 255, 255, .07);
+}
+
+html body .import-btn {
+  height: 38px;
+  min-width: 92px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+  background: linear-gradient(180deg, #FC85A8 0%, #FB7299 100%);
+  color: #1A0A10;
+  transition: transform .12s, box-shadow .16s;
+}
+
+html body .import-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(251, 114, 153, .34);
+}
+
+html body .import-btn.ghost {
+  background: rgba(255, 255, 255, .055);
+  border: 1px solid rgba(255, 255, 255, .13);
+  color: rgba(255, 255, 255, .72);
+  font-weight: 500;
+}
+
+html body .import-btn.ghost:hover {
+  background: rgba(255, 255, 255, .10);
+  box-shadow: none;
+}
+
+/* ---- 预览 ---- */
+html body .import-preview-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+html body .import-name-input {
+  flex: 1;
+  height: 40px;
+}
+
+html body .import-count {
+  flex: none;
+  font-size: 12px;
+  color: rgba(255, 255, 255, .42);
+}
+
+html body .import-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+html body .import-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .03);
+  font-size: 12px;
+}
+
+html body .import-row:hover {
+  background: rgba(255, 255, 255, .07);
+}
+
+html body .import-row-idx {
+  flex: none;
+  width: 22px;
+  color: rgba(255, 255, 255, .28);
+  font-size: 11px;
+  text-align: right;
+}
+
+html body .import-row-name {
+  flex: 1;
+  min-width: 0;
+  color: rgba(255, 255, 255, .85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html body .import-row-artist {
+  flex: none;
+  max-width: 40%;
+  color: rgba(255, 255, 255, .40);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html body .import-row-del {
+  flex: none;
+  width: 22px; height: 22px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, .25);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+html body .import-row-del:hover {
+  background: rgba(240, 96, 96, .22);
+  color: #F06060;
+}
+
+/* ---- 完成 ---- */
+html body .import-done {
+  text-align: center;
+  padding: 30px 0;
+}
+
+html body .import-done-icon {
+  width: 54px; height: 54px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  background: rgba(62, 207, 142, .16);
+  border: 1px solid rgba(62, 207, 142, .4);
+  color: #3ecf8e;
+  font-size: 26px;
+  line-height: 54px;
+}
+
+html body .import-done-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #F0F0F2;
+  margin-bottom: 8px;
+}
+
+html body .import-done-sub {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, .48);
+}
+
+html body .import-done-warn {
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: rgba(244, 210, 138, .75);
+}
+
+/* ---- 面板里的「导入」按钮 ---- */
+html body #pl-import-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+/* ==========================================================================
+   退出询问
+   ========================================================================== */
+
+html body .exit-choice-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 850;
+  background: rgba(4, 4, 8, .84);
+  backdrop-filter: blur(18px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  -webkit-app-region: no-drag;
+}
+
+html body .exit-choice-mask.show {
+  display: flex;
+}
+
+html body .exit-choice-card {
+  width: min(420px, 92vw);
+  padding: 26px 26px 20px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #1A1A24 0%, #14141C 100%);
+  border: 1px solid rgba(255, 255, 255, .11);
+  box-shadow: 0 32px 88px rgba(0, 0, 0, .95);
+  -webkit-app-region: no-drag;
+}
+
+html body .exit-choice-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #F4F4F6;
+  margin-bottom: 8px;
+}
+
+html body .exit-choice-sub {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, .45);
+  margin-bottom: 20px;
+  line-height: 1.6;
+}
+
+html body .exit-choice-remember {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 2px 16px;
+  cursor: pointer;
+  user-select: none;
+}
+
+html body .exit-choice-remember input {
+  width: 15px;
+  height: 15px;
+  accent-color: #FB7299;
+  cursor: pointer;
+}
+
+html body .exit-choice-remember span {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, .48);
+}
+
+html body .exit-choice-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+html body .exit-choice-btn {
+  height: 38px;
+  min-width: 80px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+  background: linear-gradient(180deg, #FC85A8 0%, #FB7299 100%);
+  color: #1A0A10;
+  transition: transform .12s, box-shadow .16s;
+  font-family: inherit;
+  -webkit-app-region: no-drag;
+}
+
+html body .exit-choice-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(251, 114, 153, .34);
+}
+
+html body .exit-choice-btn.ghost {
+  background: rgba(255, 255, 255, .055);
+  border: 1px solid rgba(255, 255, 255, .13);
+  color: rgba(255, 255, 255, .72);
+  font-weight: 500;
+}
+
+html body .exit-choice-btn.ghost:hover {
+  background: rgba(255, 255, 255, .10);
+  box-shadow: none;
+}
+
+html body .exit-choice-btn.danger {
+  background: rgba(240, 96, 96, .16);
+  border: 1px solid rgba(240, 96, 96, .34);
+  color: #F08080;
+}
+
+html body .exit-choice-btn.danger:hover {
+  background: rgba(240, 96, 96, .26);
+  box-shadow: none;
+}
+
+/* ---- 导入结果统计 ---- */
+html body .import-stats {
+  margin: 18px auto 0;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html body .import-stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 14px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .04);
+  font-size: 12.5px;
+}
+
+html body .import-stat-label {
+  color: rgba(255, 255, 255, .45);
+}
+
+html body .import-stat-value {
+  font-weight: 600;
+  color: rgba(255, 255, 255, .82);
+  font-variant-numeric: tabular-nums;
+}
+
+html body .import-stat-row.ok {
+  background: rgba(62, 207, 142, .10);
+  border: 1px solid rgba(62, 207, 142, .24);
+}
+
+html body .import-stat-row.ok .import-stat-value {
+  color: #3ecf8e;
+}
+
+html body .import-stat-row.fail {
+  background: rgba(240, 96, 96, .10);
+  border: 1px solid rgba(240, 96, 96, .24);
+}
+
+html body .import-stat-row.fail .import-stat-value {
+  color: #F08080;
+}
+
+html body .import-stat-row.warn {
+  background: rgba(244, 210, 138, .10);
+  border: 1px solid rgba(244, 210, 138, .24);
+}
+
+html body .import-stat-row.warn .import-stat-value {
+  color: #F4D28A;
+}
+
+html body .import-done-icon.warn {
+  background: rgba(244, 210, 138, .16);
+  border-color: rgba(244, 210, 138, .4);
+  color: #F4D28A;
+}
