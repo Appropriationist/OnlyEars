@@ -72,7 +72,25 @@ async function renderHistoryList() {
     var r = await fetch('/api/history/list?limit=200').then(function (x) { return x.json(); });
     var items = (r && r.items) || [];
     HISTORY_UI.items = items;
-    HISTORY_UI.loaded = true;
+      HISTORY_UI.loaded = true;
+      HISTORY_UI.count = items.length;
+      /* 数据为空时兜底清空队列：防止「清空历史后点历史播放还有歌」 */
+      if (!items.length) {
+        try {
+          if (typeof playQueue !== 'undefined' && playQueue.length) {
+            var ctx0 = (typeof PLAY_CTX !== 'undefined') ? PLAY_CTX : null;
+            if (ctx0 && ctx0.type === 'history') {
+              playQueue.length = 0;
+              if (typeof currentIdx !== 'undefined') currentIdx = -1;
+              ctx0.type = 'queue';
+              ctx0.name = '';
+              ctx0.songs = [];
+              if (typeof updatePlayContextBadge === 'function') updatePlayContextBadge();
+              if (typeof safeRenderQueuePanel === 'function') safeRenderQueuePanel('history-emptied');
+            }
+          }
+        } catch (e) { /* 忽略 */ }
+      }
 
     if (sub) {
       sub.textContent = items.length
@@ -288,16 +306,55 @@ function historyClearAll() {
   askConfirm('清理全部历史', '将清空所有播放记录（不影响歌单和下载的文件）。', '清空')
     .then(function (ok) {
       if (!ok) return;
+
+      /* 清空后跳过「当前正在播的这首」，直到换歌。
+         否则用户清空后继续听，追踪器 10 秒后又把它写回去，
+         表现就是「清空了历史，点历史播放歌还在」。 */
+      try {
+        var cur = null;
+        if (typeof playQueue !== 'undefined' && typeof currentIdx !== 'undefined'
+            && currentIdx >= 0 && currentIdx < playQueue.length) {
+          cur = playQueue[currentIdx];
+        }
+        if (cur) {
+          window.__historySkipKey = (cur.name || '') + '|' + (cur.artist || '')
+            + '|' + (cur.bvid || cur.id || '');
+          console.log('[History] 清空后将跳过:', cur.name, window.__historySkipKey);
+        }
+        window.__historySilentUntil = Date.now() + 3000;
+      } catch (e) { /* 忽略 */ }
       fetch('/api/history/clear', { method: 'POST' })
         .then(function () {
           showToastSafe('历史已清空');
           HISTORY_UI.openKeys = {};
+          HISTORY_UI.items = [];
+          HISTORY_UI.loaded = true;
           renderHistoryList();
+
+          /* 无论当前来源是什么，只要队列里的歌是「历史播放」带来的，
+             就一起清掉。
+             判断方式：来源是 history，或者来源名字就叫「历史播放」。 */
+          try {
+            var ctx = (typeof PLAY_CTX !== 'undefined') ? PLAY_CTX : null;
+            var fromHistory = !!(ctx && (ctx.type === 'history'
+              || (ctx.name && String(ctx.name).indexOf('历史') >= 0)));
+
+            if (fromHistory) {
+              if (typeof playQueue !== 'undefined') playQueue.length = 0;
+              if (typeof currentIdx !== 'undefined') currentIdx = -1;
+              if (ctx) {
+                ctx.type = 'queue';
+                ctx.id = '';
+                ctx.name = '';
+                ctx.songs = [];
+              }
+              if (typeof updatePlayContextBadge === 'function') updatePlayContextBadge();
+              if (typeof safeRenderQueuePanel === 'function') safeRenderQueuePanel('history-cleared');
+            }
+          } catch (e) { /* 忽略 */ }
         });
     });
 }
-
-/* ---------------------------------------------------------------- 工具 */
 function escH(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
