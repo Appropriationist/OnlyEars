@@ -50,21 +50,46 @@ function makeBiliItem(song, bvid, cid) {
 }
 
 function pushAndPlay(item) {
+  /* 点一首歌 = 只播这一首，不往队列里塞东西。
+     ----------------------------------------------------------------------
+     用户明确要求：清空队列后随便点一首歌，队列应该保持空。
+     之前的做法会自动建一个「当前队列」，用户清完又冒出内容，很困扰。
+
+     现在的行为：
+       · 点歌 → 直接播放（playQueue 只有这一首，播完就停）
+       · 想留着的歌 → 用户自己点「+」加入歌单
+       · 播放来源（歌单/电台/历史）不受影响 */
+  if (!item) return;
+
   try {
-    if (typeof playQueue !== 'undefined' && typeof playQueueAt === 'function') {
-      playQueue.unshift(item);
-      currentIdx = 0;
-      playQueueAt(0);
-      showNowPlayingHint(item);
-      return;
+    /* 用「单曲播放」模式：队列只有这一首，播完停 */
+    if (typeof playQueue !== 'undefined') {
+      playQueue.length = 0;
+      playQueue.push(item);
+      if (typeof currentIdx !== 'undefined') currentIdx = 0;
     }
-  } catch (e) { /* 继续尝试下一个 */ }
-  try {
-    if (typeof playSong === 'function') {
-      playSong(item);
-      showNowPlayingHint(item);
+
+    /* 播放来源标记为「单曲」，不占用任何歌单/电台的上下文 */
+    if (typeof PLAY_CTX !== 'undefined' && PLAY_CTX) {
+      PLAY_CTX.type = 'queue';
+      PLAY_CTX.id = '';
+      PLAY_CTX.name = '';
+      PLAY_CTX.songs = [];
     }
-  } catch (e) { console.warn('[pushAndPlay]', e); }
+
+    if (typeof playQueueAt === 'function') {
+      playQueueAt(0, { manual: true });
+    }
+    if (typeof showNowPlayingHint === 'function') {
+      try { showNowPlayingHint(item); } catch (e) { /* 忽略 */ }
+    }
+    if (typeof updatePlayContextBadge === 'function') {
+      try { updatePlayContextBadge(); } catch (e) { /* 忽略 */ }
+    }
+    if (typeof safeRenderQueuePanel === 'function') safeRenderQueuePanel('play-single');
+  } catch (e) {
+    console.warn('[pushAndPlay]', e);
+  }
 }
 
 /**
