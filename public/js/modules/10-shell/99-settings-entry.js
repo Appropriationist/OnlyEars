@@ -124,7 +124,18 @@ function ensureLiteModeCard() {
     '<div style="font-size:10.5px;color:rgba(255,255,255,.32);letter-spacing:.06em;margin-bottom:9px">' +
       'PERFORMANCE · 性能' +
     '</div>' +
-    (typeof liteModeCardHtml === 'function' ? liteModeCardHtml() : '');
+    (typeof liteModeCardHtml === 'function' ? liteModeCardHtml() : '') +
+    '<div style="font-size:10.5px;color:rgba(255,255,255,.32);letter-spacing:.06em;margin:18px 0 9px">' +
+      'STORAGE · 缓存' +
+    '</div>' +
+    '<div class="cache-entry-card" onclick="openCacheManager()">' +
+      '<div class="cache-entry-main">' +
+        '<div class="cache-entry-title">音频缓存</div>' +
+        '<div class="cache-entry-sub">完整播放过的歌曲会自动缓存到本地</div>' +
+      '</div>' +
+      '<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="opacity:.4">' +
+        '<path d="M9 18l6-6-6-6"/></svg>' +
+    '</div>';
 
   // 插到最前面
   if (host.firstChild) host.insertBefore(slot, host.firstChild);
