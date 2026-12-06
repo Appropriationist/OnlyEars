@@ -13,8 +13,8 @@
   <script src="vendor/music-tempo.min.js"></script>
   <script src="vendor/gsap.min.js"></script>
   <script src="js/preload-mode.js"></script>
-  <link rel="stylesheet" href="css/index.css?v=202611282132">
-  <link rel="stylesheet" href="css/bili-ui.css?v=202611282132">
+  <link rel="stylesheet" href="css/index.css?v=202612062134">
+  <link rel="stylesheet" href="css/bili-ui.css?v=202612062134">
 </head>
 
 <body>
@@ -352,6 +352,17 @@
         我们用 B站 音源，不需要登录，改成「设置」：
         点它打开视觉控制台（原右下角 fx-fab 的面板，已隐藏）。
       -->
+      <!-- 播放列表 / 歌单按钮：完整桌面模式下左边缘不再弹面板，改点这里 -->
+      <button id="playlist-toggle-btn" class="icon-btn playlist-toggle-btn" type="button"
+        onclick="togglePlaylistPanelFromButton()" title="播放列表 / 歌单">
+        <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+          <path d="M4 6h11" />
+          <path d="M4 12h11" />
+          <path d="M4 18h7" />
+          <circle cx="18" cy="16" r="2.6" />
+          <path d="M20.6 16V8.4l-2.6.9" />
+        </svg>
+      </button>
       <button id="user-btn" class="icon-btn settings-btn" onclick="openSettingsFromUserBtn()" title="设置">
         <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="3.2" />
@@ -1173,14 +1184,14 @@
           <div class="qt-row">
             <button id="play-ctx-chip" class="queue-chip queue-ctx-chip" type="button"
               onclick="togglePlayContextMenu(event)" title="切换播放来源">当前队列</button>
-            <div id="play-mode-chip" class="queue-chip" title="播放模式">顺序循环</div>
+            <button id="play-mode-chip" class="queue-chip queue-mode-chip" type="button" onclick="cyclePlayMode()" title="切换播放模式">顺序循环</button>
           </div>
           <!-- 第二行：操作按钮 -->
           <div class="qt-row qt-actions">
             <button class="fx-mini-btn ghost" onclick="cyclePlayMode()" title="切换循环方式">切换模式</button>
-            <button class="fx-mini-btn ghost" onclick="pruneInvalidLocalTracks()"
-              title="清空本地列表（可选是否同时删文件）">删除全部</button>
-            <button class="fx-mini-btn ghost" onclick="clearQueue()" title="清空队列">清空</button>
+            <button class="fx-mini-btn ghost" onclick="clearQueueConfirmed()" title="清空播放队列">清空队列</button>
+            <button class="fx-mini-btn ghost" id="queue-prune-btn" onclick="pruneInvalidLocalTracks()"
+              title="移除指向已删除文件的条目" style="display:none">移除失效</button>
           </div>
         </div>
         <div id="queue-list" class="queue-list"></div>
@@ -1198,6 +1209,8 @@
             -->
             <button class="fx-mini-btn ghost" onclick="promptNewLocalPlaylist()"
               style="height:26px;padding:0 10px;font-size:11px">+ 新建歌单</button>
+            <button class="fx-mini-btn ghost" id="pl-import-btn" onclick="openImportPanel()"
+              title="从网易云链接 / 文本 / 本地文件夹导入歌单">导入</button>
             <button class="fx-mini-btn ghost" onclick="refreshLocalPlaylistsPanel()"
               style="height:26px;padding:0 10px;font-size:11px">刷新</button>
           </div>
