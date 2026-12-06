@@ -145,7 +145,7 @@ const {
 } = require('./cuefield/feedback-log');
 const { planCuefieldTransitionFromCache } = require('./cuefield/mineradio-bridge');
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 3100;
 const HOST = process.env.HOST || '0.0.0.0';
 const LOGIN_EASTER_EGG_GATE_FILE = String(process.env.MINERADIO_LOGIN_EASTER_EGG_GATE_FILE || '');
 const LOGIN_EASTER_EGG_GATE_VERSION = String(process.env.MINERADIO_LOGIN_EASTER_EGG_GATE_VERSION || 'world-peace-v1');
@@ -180,6 +180,12 @@ downloader.init(path.join(__dirname, 'data'));
 /* 播放历史（同曲去重 + 多音源版本） */
 const playHistory = require('./play-history');
 playHistory.init(path.join(__dirname, 'data'));
+/* 音频缓存（听完整个才存，用 bvid 命名） */
+const audioCache = require('./cache');
+audioCache.init(path.join(__dirname, 'data'));
+
+/* 歌单导入（链接 / 文本 / 本地扫描） */
+const playlistImport = require('./playlist-import');
 
 /* 电台缓存（同一天只算一次） */
 let radioCache = { key: '', at: 0, value: null };
@@ -4805,6 +4811,17 @@ const server = http.createServer(async (req, res) => {
       });
     } catch (err) {
       console.error('[BiliSearch]', err);
+      /* 限流单独返回，让前端显示「稍后重试」而不是「没有结果」 */
+      if (err && err.code === 'BILI_RATE_LIMIT') {
+        sendJSON(res, {
+          provider: 'bili',
+          error: 'RATE_LIMITED',
+          biliCode: err.biliCode || 0,
+          message: 'B站限制了请求频率，请稍等一会儿再搜',
+          songs: [],
+        }, 429);
+        return;
+      }
       sendJSON(res, { provider: 'bili', error: err.message, songs: [] }, 500);
     }
     return;
@@ -4962,6 +4979,387 @@ const server = http.createServer(async (req, res) => {
        POST /api/local-pl/add         {id, songs}
        POST /api/local-pl/remove      {id, bvid, cid}
      ================================================================== */
+
+  /* ======================================================================
+     音频缓存
+     ----------------------------------------------------------------------
+     逻辑：
+       · 前端在 audio 的 ended 事件里调 /api/cache/save
+       · 播放前先问 /api/cache/check，有缓存就直接用本地文件
+       · 缓存文件名就是 bvid，天然做到「同曲同源才命中」
+     ====================================================================== */
+
+  /* 缓存音频文件的流式播放（支持 Range，拖进度条要用） */
+  if (pn === '/api/cache/stream') {
+    try {
+      const bvid = String(url.searchParams.get('bvid') || '').trim();
+      if (!audioCache.validBvid(bvid)) { res.writeHead(400); res.end('Bad bvid'); return; }
+      const info = audioCache.stat(bvid);
+      if (!info || !info.path) { res.writeHead(404); res.end('Not cached'); return; }
+
+      const fs2 = require('fs');
+      const stat = fs2.statSync(info.path);
+      const total = stat.size;
+      const range = req.headers.range || '';
+      const contentType = 'audio/mp4';
+
+      if (range) {
+        const m = /bytes=(\d*)-(\d*)/.exec(range);
+        let start = m && m[1] ? parseInt(m[1], 10) : 0;
+        let end = m && m[2] ? parseInt(m[2], 10) : total - 1;
+        if (isNaN(start) || start < 0) start = 0;
+        if (isNaN(end) || end >= total) end = total - 1;
+        if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${total}` }); res.end(); return; }
+        res.writeHead(206, {
+          'Content-Type': contentType,
+          'Content-Length': end - start + 1,
+          'Content-Range': `bytes ${start}-${end}/${total}`,
+          'Accept-Ranges': 'bytes',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store',
+        });
+        fs2.createReadStream(info.path, { start, end }).pipe(res);
+        return;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Content-Length': total,
+        'Accept-Ranges': 'bytes',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store',
+      });
+      fs2.createReadStream(info.path).pipe(res);
+    } catch (err) {
+      console.warn('[Cache] stream 失败', err.message);
+      try { res.writeHead(500); res.end('Stream failed'); } catch (e) { /* 忽略 */ }
+    }
+    return;
+  }
+
+  /* ======================================================================
+     歌单导入
+     ----------------------------------------------------------------------
+     /api/import/parse   解析链接或文本，返回 { name, songs[] }
+     /api/import/match   给歌曲列表逐首找 B站 音源
+     /api/import/scan    扫描本地音乐文件夹
+     ====================================================================== */
+
+  if (pn === '/api/import/parse') {
+    try {
+      if (req.method !== 'POST') { sendJSON(res, { error: 'METHOD_NOT_ALLOWED' }, 405); return; }
+      const body = await readRequestBody(req);
+      const kind = String(body.kind || '').trim();
+
+      /* 链接 */
+      if (kind === 'url') {
+        const parsed = playlistImport.parsePlaylistUrl(body.url);
+        if (!parsed) {
+          sendJSON(res, { error: 'BAD_URL', message: '无法识别的歌单链接' }, 400);
+          return;
+        }
+        if (parsed.provider === 'netease') {
+          try {
+            const pl = await playlistImport.fetchNeteasePlaylist(parsed.id);
+            sendJSON(res, { ok: true, provider: 'netease', name: pl.name, cover: pl.cover, songs: pl.songs });
+            return;
+          } catch (e) {
+            console.warn('[Import] 网易云读取失败', e.message);
+            sendJSON(res, {
+              error: 'NETEASE_FAILED',
+              message: '网易云歌单读取失败（可能被设为私密，或接口变动）。可以改用「粘贴歌曲文本」或「扫描本地文件夹」。'
+            }, 502);
+            return;
+          }
+        }
+        /* 其他平台暂不支持直接读，提示用文本 */
+        sendJSON(res, {
+          error: 'PROVIDER_NOT_SUPPORTED',
+          message: '暂不支持直接读取该平台的歌单。可以复制歌单里的歌曲名，用「粘贴歌曲文本」导入。'
+        }, 400);
+        return;
+      }
+
+      /* 文本 */
+      if (kind === 'text') {
+        const songs = playlistImport.parseSongText(body.text);
+        if (!songs.length) {
+          sendJSON(res, { error: 'EMPTY', message: '没解析出歌曲，检查一下格式' }, 400);
+          return;
+        }
+        sendJSON(res, { ok: true, provider: 'text', name: body.name || '导入的歌单', songs: songs });
+        return;
+      }
+
+      sendJSON(res, { error: 'BAD_KIND' }, 400);
+    } catch (err) {
+      console.warn('[Import] parse', err);
+      sendJSON(res, { error: err.message }, 500);
+    }
+    return;
+  }
+
+  if (pn === '/api/import/scan') {
+    try {
+      if (req.method !== 'POST') { sendJSON(res, { error: 'METHOD_NOT_ALLOWED' }, 405); return; }
+      const body = await readRequestBody(req);
+      const dir = String(body.dir || '').trim();
+      if (!dir) { sendJSON(res, { error: 'NO_DIR' }, 400); return; }
+      if (!fs.existsSync(dir)) {
+        sendJSON(res, { error: 'DIR_NOT_FOUND', message: '文件夹不存在：' + dir }, 404);
+        return;
+      }
+      const songs = playlistImport.scanLocalFolder(dir, 4);
+      sendJSON(res, { ok: true, dir: dir, count: songs.length, songs: songs });
+    } catch (err) {
+      console.warn('[Import] scan', err);
+      sendJSON(res, { error: err.message }, 500);
+    }
+    return;
+  }
+
+  if (pn === '/api/import/match') {
+    try {
+      if (req.method !== 'POST') { sendJSON(res, { error: 'METHOD_NOT_ALLOWED' }, 405); return; }
+      const body = await readRequestBody(req);
+      const songs = Array.isArray(body.songs) ? body.songs : [];
+      if (!songs.length) { sendJSON(res, { error: 'EMPTY' }, 400); return; }
+
+      const CONCURRENCY = 3;
+      const MAX_ROUNDS = 3;
+
+      /**
+       * 一轮匹配。
+       * @param {Array} list      待匹配的歌
+       * @param {Set}   takenBvid 已经占用的 bvid（这些不能再用）
+       */
+      async function matchRound(list, takenBvid) {
+        const results = new Array(list.length).fill(null);
+        let cursor = 0;
+
+        async function worker() {
+          while (true) {
+            const i = cursor++;
+            if (i >= list.length) return;
+            const s = list[i] || {};
+            try {
+              const cands = await biliApi.candidates(
+                s.name || '', s.artist || '',
+                Math.round(Number(s.duration || 0) / 1000) || 0,
+                { mode: 'balanced' }
+              );
+
+              /* 从候选里挑第一个没被占用的 */
+              let picked = null;
+              if (Array.isArray(cands)) {
+                for (const c of cands) {
+                  if (!c || !c.bvid) continue;
+                  if (takenBvid.has(c.bvid)) continue;
+                  picked = c;
+                  break;
+                }
+              }
+
+              results[i] = {
+                name: s.name || '',
+                artist: s.artist || '',
+                bvid: picked ? picked.bvid : '',
+                cid: picked ? (picked.cid || 0) : 0,
+                cover: picked ? (picked.cover || '') : '',
+                duration: s.duration || 0,
+                score: picked ? (picked.score || 0) : 0,
+                matched: !!picked,
+              };
+            } catch (e) {
+              results[i] = {
+                name: s.name || '', artist: s.artist || '',
+                bvid: '', cid: 0, cover: '', duration: s.duration || 0,
+                score: 0, matched: false,
+              };
+            }
+          }
+        }
+
+        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, list.length) }, () => worker()));
+        return results;
+      }
+
+      /* ---- 第一轮：全部匹配 ---- */
+      let results = await matchRound(songs, new Set());
+
+      /* ---- 冲突检测 + 二次匹配 ----
+         同一个 bvid 被多首歌占用时：
+           · 保留得分最高的那首
+           · 其余的歌重新匹配，排除已占用的 bvid
+         最多重试 MAX_ROUNDS 轮。 */
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        /* 按 bvid 分组 */
+        const groups = new Map();
+        results.forEach((r, i) => {
+          if (!r || !r.bvid) return;
+          if (!groups.has(r.bvid)) groups.set(r.bvid, []);
+          groups.get(r.bvid).push(i);
+        });
+
+        /* 找出冲突的组，决定谁保留 */
+        const conflicts = [];
+        const takenBvid = new Set();
+
+        groups.forEach((idxs, bvid) => {
+          if (idxs.length <= 1) {
+            takenBvid.add(bvid);   /* 没冲突，直接占住 */
+            return;
+          }
+          /* 冲突：按分数降序，最高分保留 */
+          const sorted = idxs.slice().sort((a, b) => (results[b].score || 0) - (results[a].score || 0));
+          takenBvid.add(bvid);
+          /* 其余的需要重匹配 */
+          for (let k = 1; k < sorted.length; k++) {
+            conflicts.push(sorted[k]);
+          }
+        });
+
+        if (!conflicts.length) break;   /* 没冲突了，结束 */
+
+        console.log('[Import] 第 ' + (round + 1) + ' 轮冲突重匹配：' + conflicts.length + ' 首');
+
+        /* 重匹配冲突的歌，排除已占用的 bvid */
+        const subSongs = conflicts.map(i => songs[i]);
+        const subResults = await matchRound(subSongs, takenBvid);
+
+        /* 写回 */
+        conflicts.forEach((origIdx, k) => {
+          const nr = subResults[k];
+          if (nr && nr.bvid) {
+            results[origIdx] = nr;
+          } else {
+            /* 真的找不到替代了，保留空 bvid：
+               播放时会按歌名+歌手再找一次 */
+            results[origIdx] = {
+              name: songs[origIdx].name || '',
+              artist: songs[origIdx].artist || '',
+              bvid: '', cid: 0, cover: '', duration: songs[origIdx].duration || 0,
+              score: 0, matched: true,
+              conflictUnresolved: true,
+            };
+          }
+        });
+      }
+
+      const matchedCount = results.filter(r => r && r.bvid).length;
+      const unresolved = results.filter(r => r && r.conflictUnresolved).length;
+
+      sendJSON(res, {
+        ok: true,
+        total: songs.length,
+        matched: matchedCount,
+        unresolved: unresolved,   /* 有歌但找不到独立音源的数量 */
+        songs: results.filter(Boolean),
+      });
+    } catch (err) {
+      console.warn('[Import] match', err);
+      sendJSON(res, { error: err.message }, 500);
+    }
+    return;
+  }
+
+  if (pn === '/api/cache/check') {
+    try {
+      const bvid = String(url.searchParams.get('bvid') || '').trim();
+      if (!audioCache.validBvid(bvid)) { sendJSON(res, { ok: false, cached: false }); return; }
+      const info = audioCache.stat(bvid);
+      sendJSON(res, { ok: true, cached: !!info, info: info || null });
+    } catch (err) {
+      sendJSON(res, { ok: false, cached: false, error: err.message }, 500);
+    }
+    return;
+  }
+
+  if (pn === '/api/cache/save') {
+    try {
+      if (req.method !== 'POST') { sendJSON(res, { error: 'METHOD_NOT_ALLOWED' }, 405); return; }
+      const body = await readRequestBody(req);
+      const bvid = String(body.bvid || '').trim();
+      const cid = Number(body.cid) || 0;
+
+      if (!audioCache.validBvid(bvid)) {
+        sendJSON(res, { error: 'ILLEGAL_BVID' }, 400);
+        return;
+      }
+
+      /* 已经缓存过就直接返回，不重复下载 */
+      const existed = audioCache.stat(bvid);
+      if (existed) {
+        sendJSON(res, { ok: true, skipped: true, info: existed });
+        return;
+      }
+
+      /* 取音频直链 */
+      const audio = await biliApi.audioOf(bvid, cid);
+      if (!audio || !audio.url) {
+        sendJSON(res, { error: 'NO_AUDIO_URL' }, 502);
+        return;
+      }
+
+      const saved = await audioCache.save(bvid, audio.url, {
+        headers: { Referer: 'https://www.bilibili.com/', Origin: 'https://www.bilibili.com' },
+        name: body.name || audio.title || '',
+        artist: body.artist || audio.owner || '',
+      });
+
+      console.log('[Cache] 已缓存', bvid, Math.round(saved.size / 1024) + 'KB');
+      sendJSON(res, { ok: true, info: saved });
+    } catch (err) {
+      console.warn('[Cache] save 失败:', err.message);
+      sendJSON(res, { error: err.code || 'CACHE_FAILED', message: err.message }, 500);
+    }
+    return;
+  }
+
+  if (pn === '/api/cache/list') {
+    try {
+      const st = audioCache.stats();
+      sendJSON(res, { ok: true, ...st });
+    } catch (err) {
+      sendJSON(res, { error: err.message }, 500);
+    }
+    return;
+  }
+
+  if (pn === '/api/cache/remove') {
+    try {
+      if (req.method !== 'POST') { sendJSON(res, { error: 'METHOD_NOT_ALLOWED' }, 405); return; }
+      const body = await readRequestBody(req);
+      const ok = audioCache.remove(String(body.bvid || ''));
+      sendJSON(res, { ok: ok });
+    } catch (err) {
+      sendJSON(res, { error: err.message }, 500);
+    }
+    return;
+  }
+
+  if (pn === '/api/cache/clear') {
+    try {
+      if (req.method !== 'POST') { sendJSON(res, { error: 'METHOD_NOT_ALLOWED' }, 405); return; }
+      const r = audioCache.clearAll();
+      sendJSON(res, { ok: true, ...r });
+    } catch (err) {
+      sendJSON(res, { error: err.message }, 500);
+    }
+    return;
+  }
+
+  if (pn === '/api/cache/open-folder') {
+    try {
+      const dir = audioCache.ensureDir();
+      const { shell } = require('electron');
+      shell.openPath(dir);
+      sendJSON(res, { ok: true, dir: dir });
+    } catch (err) {
+      sendJSON(res, { error: err.message }, 500);
+    }
+    return;
+  }
 
   if (pn === '/api/local-pl/list') {
     try {
