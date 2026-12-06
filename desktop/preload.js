@@ -52,6 +52,19 @@ contextBridge.exposeInMainWorld('desktopWindow', {
     return () => ipcRenderer.removeListener('mineradio-download-close-request', listener);
   },
   confirmClose: () => ipcRenderer.send('mineradio-confirm-close'),
+  /* 退出询问：「退出 / 最小化」的选择回调 */
+  onExitChoiceRequest: (cb) => {
+    const listener = (_event, payload) => { try { cb(payload || {}); } catch (_) {} };
+    ipcRenderer.on('mineradio-exit-choice-request', listener);
+    return () => ipcRenderer.removeListener('mineradio-exit-choice-request', listener);
+  },
+  sendExitChoice: (action, remember) => ipcRenderer.send('mineradio-exit-choice', {
+    action: String(action || ''),
+    remember: !!remember,
+  }),
+  getExitPreference: () => ipcRenderer.invoke('mineradio-get-exit-preference'),
+  setExitPreference: (choice) => ipcRenderer.invoke('mineradio-set-exit-preference', String(choice || '')),
+
   removeLocalMusicTracks: (ids, opts) => ipcRenderer.invoke('mineradio-local-library-remove', {
     ids: Array.isArray(ids) ? ids : [],
     deleteFile: !!(opts && opts.deleteFile),
