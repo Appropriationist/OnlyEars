@@ -51,6 +51,26 @@ function cancelHistoryTimer() {
 function recordHistoryNow(song) {
   if (!song || HISTORY_TRACKER.recorded) return;
   HISTORY_TRACKER.recorded = true;
+  /* 清空历史后：跳过「当前正在播的这首」，直到换歌为止。
+     ----------------------------------------------------------------------
+     之前用 8 秒静默期不够：用户清空后继续听，8 秒一到歌又被写回去，
+     表现就是「清空了历史，点历史播放歌还在」。
+
+     现在：清空时记住当前歌 key，只要是这首就不记录；换歌后恢复。 */
+  try {
+    if (window.__historySkipKey) {
+      var curKey = (song.name || '') + '|' + (song.artist || '') + '|' + (song.bvid || song.id || '');
+      if (curKey === window.__historySkipKey) {
+        console.log('[History] 跳过清空前正在播的那首:', song.name);
+        return;
+      }
+      window.__historySkipKey = '';
+    }
+    if (window.__historySilentUntil && Date.now() < window.__historySilentUntil) {
+      console.log('[History] 清空后静默期，跳过记录');
+      return;
+    }
+  } catch (e) { /* 忽略 */ }
 
   var bvid = song.bvid || '';
   // 从 bvideo 里提取真正的 bvid（有些地方会把 bvid 放在 id 里）
