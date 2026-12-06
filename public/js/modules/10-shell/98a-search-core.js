@@ -140,21 +140,35 @@ async function runSearchUi(q, opts) {
         renderSearchPager();
       }
     }
-  } catch (err) {
-    SEARCH_UI.busy = false;
-    console.warn('[search]', err);
-    var msg = '搜索失败，请稍后重试';
-    if (opts.forDropdown) {
-      var box = document.getElementById('search-results');
-      if (box) {
-        box.innerHTML = '<div class="search-empty">' + biliEsc(msg) + '</div>';
-        box.classList.add('show');
+    } catch (err) {
+      SEARCH_UI.busy = false;
+      console.warn('[search]', err);
+
+      /* 区分「限流」和「真的没找到」—— 之前都显示「没有找到相关歌曲」，
+         用户根本不知道是被限制了。 */
+      var isRateLimit = false;
+      try {
+        isRateLimit = /RATE_LIMITED|BILI_CODE_-412|BILI_CODE_-352|BILI_CODE_-509|HTTP 429/i.test(String(err && err.message || err));
+      } catch (e) { /* 忽略 */ }
+
+      var msg = isRateLimit
+        ? 'B站 暂时限制了搜索请求，请等 1 分钟后重试'
+        : '搜索失败，请稍后重试';
+
+      if (opts.forDropdown) {
+        var box = document.getElementById('search-results');
+        if (box) {
+          box.innerHTML = '<div class="search-empty' + (isRateLimit ? ' rate-limit' : '') + '">' +
+            biliEsc(msg) +
+            (isRateLimit ? '<div style="font-size:10.5px;opacity:.6;margin-top:6px">等待一下再搜，别连续点</div>' : '') +
+            '</div>';
+          box.classList.add('show');
+        }
+      } else {
+        var st = document.getElementById('search-page-status');
+        if (st) st.textContent = msg;
       }
-    } else {
-      var st = document.getElementById('search-page-status');
-      if (st) st.textContent = msg;
     }
   }
-}
 
 /* ---------------------------------------------------------------- 下拉 */
