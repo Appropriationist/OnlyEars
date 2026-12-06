@@ -23,10 +23,12 @@ applyDesktopLyricsState(false);
 applyWallpaperModeState(false);
 setShelfMode(fx.shelf);
 if (fx.shelf === 'side') setShelfPinnedOpen(!!fx.shelfPinnedOpen, true, false);
-var restoredPlaybackAtStartup = restoreLastPlaybackSnapshot();
+/* 不再自动恢复播放来源 / 队列（用户要求删掉续播）。
+   打开软件就是干净状态，用户自己选歌单。
+   只保留：Mineradio 自己的 snapshot（它只记队列，不涉及来源）。 */
+var restoredPlaybackAtStartup = false;   /* 不恢复上次播放（用户要求删掉续播） */
 var persistedLocalLibraryRestorePromise = Promise.resolve(restorePersistedLocalLibrary()).then(function (restored) {
-  if (restored) restoredPlaybackAtStartup = true;
-  else if (!restoredLastPlaybackSnapshot) restoredPlaybackAtStartup = false;
+  /* 只恢复本地曲库，不触发自动播放（删掉续播） */
   return restored;
 }, function () { return false; });
 var builtInPlaylistRestorePromise = typeof refreshBuiltInPlaylists === 'function'
@@ -59,7 +61,7 @@ if (startupLoginStatusPromise && startupLoginStatusPromise.then) {
     if (restoredPlaybackAtStartup) queueStartupAutoplayAfterHomeReveal('login-status');
   });
 } else if (restoredPlaybackAtStartup) {
-  queueStartupAutoplayAfterHomeReveal('startup');
+/* 不再自动播放（删掉续播） */
 }
 var collectNameInput = document.getElementById('collect-new-name');
 if (collectNameInput) {
@@ -80,10 +82,7 @@ if (customLyricInput) {
   });
 }
 safeRenderQueuePanel('startup');
-if (!restoredPlaybackAtStartup) {
-  restoredPlaybackAtStartup = restoreLastPlaybackSnapshot();
-  if (restoredPlaybackAtStartup) queueStartupAutoplayAfterHomeReveal('startup-restore');
-}
+/* 不再从快照恢复播放（用户要求删掉续播） */
 safeRenderQueuePanel('startup-restore');
 updateCustomCoverButton();
 updateCustomLyricControls();
